@@ -60,3 +60,13 @@ def test_tickets_for_filters_by_email(ticket_service):
     _submit(ticket_service)
     assert len(ticket_service.tickets_for("ana@example.com")) == 2
     assert ticket_service.tickets_for("nadie@example.com") == []
+def test_premium_and_urgent_gets_critical_priority(ticket_service):
+    ticket = _submit(ticket_service, "Esto es UrGeNtE, necesito ayuda.", is_premium=True)
+    assert ticket.priority == "critica"
+    assert "VIP" in ticket.auto_reply
+
+
+def test_critical_english_auto_reply(ticket_service):
+    ticket = _submit(ticket_service, "Esto es urgente.", is_premium=True, language="en")
+    assert ticket.priority == "critica"
+    assert "VIP" in ticket.auto_reply
