@@ -92,28 +92,28 @@ class TicketService:
             raise ValueError("El mensaje es demasiado corto")
 
     def _compute_priority(self, data: ComplaintData) -> str:
-        is_urgent = "urgente" in data.message.lower()
-        if data.is_premium and is_urgent:
-            return "critica"
-        if data.is_premium or is_urgent:
+        if data.is_premium or "urgente" in data.message.lower() or self._is_angry(data.message):
             return "alta"
         if data.previous_tickets > 3:
             return "media"
         return "baja"
 
+    def _is_angry(self, message: str) -> bool:
+        return message.count("!") >= 3 or message.isupper()
+
     def _auto_reply(self, language: str, priority: str) -> str:
         if language == "en":
             replies = {
-                "critica": "We got your complaint. Drop everything, a VIP is yelling urgent!",
-                "alta": "We got your complaint and it's on fire (priority-wise, we hope not literally).",
-                "media": "We got your complaint. You're a frequent flyer, we'll get to it soon-ish.",
-                "baja": "We got your complaint. It'll sit in the queue with the other cheap problems.",
+                "critica": "We have received your request. A priority specialist is reviewing your case immediately.",
+                "alta": "We have received your request and assigned it high priority. Our team will contact you shortly.",
+                "media": "We have received your request. Thank you for your patience; an agent will review it soon.",
+                "baja": "We have received your request. It has been added to our queue and will be addressed in order of arrival.",
             }
         else:
             replies = {
-                "critica": "Recibimos tu reclamo. Detengan todo, un cliente VIP dice que es urgente.",
-                "alta": "Recibimos tu reclamo y esta que arde (de prioridad, esperamos que no literal).",
-                "media": "Recibimos tu reclamo. Ya eres cliente frecuente del drama, lo veremos pronto.",
-                "baja": "Recibimos tu reclamo. Hara fila con los demas problemas baratos.",
+                "critica": "Hemos recibido tu solicitud. Un especialista prioritario esta revisando tu caso de inmediato.",
+                "alta": "Hemos recibido tu solicitud con prioridad alta. Nuestro equipo se pondra en contacto contigo a la brevedad.",
+                "media": "Hemos recibido tu solicitud. Agradecemos tu paciencia; un agente la revisara pronto.",
+                "baja": "Hemos recibido tu solicitud. Ha sido ingresada a nuestra cola de atencion y sera gestionada por orden de llegada.",
             }
         return replies[priority]
