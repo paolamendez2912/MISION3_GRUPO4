@@ -92,7 +92,12 @@ class TicketService:
             raise ValueError("El mensaje es demasiado corto")
 
     def _compute_priority(self, data: ComplaintData) -> str:
-        if data.is_premium or "urgente" in data.message.lower() or self._is_angry(data.message):
+        if (
+            data.is_premium
+            or "urgente" in data.message.lower()
+            or "reembolso" in data.message.lower()
+            or self._is_angry(data.message)
+        ):
             return "alta"
         if data.previous_tickets > 3:
             return "media"
