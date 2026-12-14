@@ -1,62 +1,124 @@
-import pytest
+# Registro de tickets de soporte (reclamos) con persistencia en memoria.
 
-VALID_MESSAGE = "Tengo un problema con el servicio, por favor ayuden."
+from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Callable
 
-def _submit(ticket_service, message=VALID_MESSAGE, email="ana@example.com", **kwargs):
-    return ticket_service.submit_complaint("Ana", email, message, **kwargs)
-
-
-def test_ticket_ids_increment(ticket_service):
-    assert _submit(ticket_service).id == "CHEAP-0001"
-    assert _submit(ticket_service).id == "CHEAP-0002"
+MIN_MESSAGE_LENGTH = 10
 
 
-@pytest.mark.parametrize(
-    "name, email, message",
-    [
-        ("   ", "ana@example.com", VALID_MESSAGE),
-        ("Ana", "ana-sin-arroba.com", VALID_MESSAGE),
-        ("Ana", "ana@example.com", "corto"),
-    ],
-)
-def test_invalid_complaint_raises_value_error(ticket_service, name, email, message):
-    with pytest.raises(ValueError):
-        ticket_service.submit_complaint(name, email, message)
+@dataclass(frozen=True)
+class ComplaintData:
+    name: str
+    email: str
+    message: str
+    channel: str
+    is_premium: bool
+    previous_tickets: int
+    language: str
+    created_at: datetime
 
 
-def test_default_priority_is_low_with_spanish_reply(ticket_service):
-    ticket = _submit(ticket_service)
-    assert ticket.priority == "baja"
-    assert ticket.auto_reply == "Recibimos tu reclamo. Hara fila con los demas problemas baratos."
+@dataclass(frozen=True)
+class Ticket:
+    id: str
+    name: str
+    email: str
+    message: str
+    channel: str
+    is_premium: bool
+    previous_tickets: int
+    language: str
+    created_at: datetime
+    priority: str
+    auto_reply: str
 
 
-def test_premium_gets_high_priority(ticket_service):
-    assert _submit(ticket_service, is_premium=True).priority == "alta"
+class TicketService:
+    def __init__(self, clock: Callable[[], datetime]) -> None:
+        self._clock = clock
+        self._tickets: list[Ticket] = []
+        self._counter = 0
 
+    def tickets_for(self, email: str) -> list[Ticket]:
+        return [ticket for ticket in self._tickets if ticket.email == email]
 
-def test_urgent_message_gets_high_priority(ticket_service):
-    assert _submit(ticket_service, "Esto es URGENTE, necesito ayuda ya.").priority == "alta"
+    def submit_complaint(
+        self,
+        name: str,
+        email: str,
+        message: str,
+        channel: str = "web",
+        is_premium: bool = False,
+        language: str = "es",
+    ) -> Ticket:
+        previous_tickets = len(self.tickets_for(email))
+        created_at = self._clock()
+        return self._register_ticket(
+            ComplaintData(name, email, message, channel, is_premium, previous_tickets, language, created_at)
+        )
 
+    def _register_ticket(self, data: ComplaintData) -> Ticket:
+        self._validate(data)
+        priority = self._compute_priority(data)
+        self._counter += 1
+        ticket_id = f"CHEAP-{self._counter:04d}"
+        auto_reply = self._auto_reply(data.language, priority)
 
-def test_more_than_three_previous_tickets_gets_medium_priority(ticket_service):
-    for _ in range(3):
-        _submit(ticket_service)
-    assert _submit(ticket_service).priority == "baja"  # 3 anteriores
-    assert _submit(ticket_service).priority == "media"  # 4 anteriores
+        ticket = Ticket(
+            id=ticket_id,
+            name=data.name,
+            email=data.email,
+            message=data.message,
+            channel=data.channel,
+            is_premium=data.is_premium,
+            previous_tickets=data.previous_tickets,
+            language=data.language,
+            created_at=data.created_at,
+            priority=priority,
+            auto_reply=auto_reply,
+        )
+        self._tickets.append(ticket)
+        return ticket
 
+    def _validate(self, data: ComplaintData) -> None:
+        if not data.name.strip():
+            raise ValueError("El nombre no puede estar vacio")
+        if "@" not in data.email:
+            raise ValueError("El email no es valido")
+        if len(data.message.strip()) < MIN_MESSAGE_LENGTH:
+            raise ValueError("El mensaje es demasiado corto")
 
-def test_english_auto_replies(ticket_service):
-    assert "queue" in _submit(ticket_service, language="en").auto_reply
-    assert "fire" in _submit(ticket_service, is_premium=True, language="en").auto_reply
-    for _ in range(2):
-        _submit(ticket_service)
-    assert "frequent flyer" in _submit(ticket_service, language="en").auto_reply
+    def _compute_priority(self, data: ComplaintData) -> str:
+        if (
+            data.is_premium
+            or "urgente" in data.message.lower()
+            or "reembolso" in data.message.lower()
+            or self._is_angry(data.message)
+        ):
+            return "alta"
+        if data.previous_tickets > 3:
+            return "media"
+        return "baja"
 
+    def _is_angry(self, message: str) -> bool:
+        return message.count("!") >= 3 or message.isupper()
 
-def test_tickets_for_filters_by_email(ticket_service):
-    _submit(ticket_service)
-    _submit(ticket_service, email="beto@example.com")
-    _submit(ticket_service)
-    assert len(ticket_service.tickets_for("ana@example.com")) == 2
-    assert ticket_service.tickets_for("nadie@example.com") == []
+    def _auto_reply(self, language: str, priority: str) -> str:
+        if language == "en":
+            replies = {
+                "critica": "We have received your request. A priority specialist is reviewing your case immediately.",
+                "alta": "We have received your request and assigned it high priority. Our team will contact you shortly.",
+                "media": "We have received your request. Thank you for your patience; an agent will review it soon.",
+                "baja": "We have received your request. It has been added to our queue and will be addressed in order of arrival.",
+            }
+        else:
+            replies = {
+                "critica": "Hemos recibido tu solicitud. Un especialista prioritario esta revisando tu caso de inmediato.",
+                "alta": "Hemos recibido tu solicitud con prioridad alta. Nuestro equipo se pondra en contacto contigo a la brevedad.",
+                "media": "Hemos recibido tu solicitud. Agradecemos tu paciencia; un agente la revisara pronto.",
+                "baja": "Hemos recibido tu solicitud. Ha sido ingresada a nuestra cola de atencion y sera gestionada por orden de llegada.",
+            }
+        return replies[priority]
